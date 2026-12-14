@@ -499,4 +499,4 @@ if __name__ == "__main__":
     print(f"Descargas en: {get_dir()}")
     print(f"Token (si la extensión no se vincula sola): {TOKEN}")
     threading.Thread(target=open_browser_when_up, daemon=True).start()
-    uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
+    uvicorn.run(app, host=HOST, port=PORT, log_level="warning", log_config=None)

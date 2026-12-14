@@ -10,4 +10,4 @@ extension/
 
 copilado con:
 
-pyinstaller --onedir --windowed -y --clean --name VideoDL --add-data "static;static" --collect-all imageio_ffmpeg server.py
+pyinstaller --onedir --windowed -y --clean --name VideoDL --icon "VideoDL.ico" --add-data "static;static" --collect-all imageio_ffmpeg server.py
