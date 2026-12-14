@@ -7,3 +7,7 @@ extension/
     ├── popup.html
     ├── popup.js
     └── pair.js
+
+copilado con:
+
+pyinstaller --onedir --windowed -y --clean --name VideoDL --add-data "static;static" --collect-all imageio_ffmpeg server.py
