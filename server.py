@@ -12,9 +12,9 @@ import time
 import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import uvicorn
 import yt_dlp
@@ -40,7 +40,9 @@ READY = threading.Event()
 LOCK = threading.Lock()  # protege JOBS
 CFG_LOCK = threading.Lock()  # protege la carpeta de descargas
 PICK_LOCK = threading.Lock()  # un solo selector de carpeta a la vez
+HANDOFF_LOCK = threading.Lock()  # protege HANDOFFS
 JOBS: Dict[str, dict] = {}
+HANDOFFS: Dict[str, dict] = {}
 POOL = ThreadPoolExecutor(max_workers=3)
 FFMPEG: Optional[str] = None
 _download_dir: Path = DEFAULT_DIR
@@ -133,16 +135,33 @@ def auth(x_token: str = Header(default="")):
         raise HTTPException(401, "Token inválido")
 
 
+class Cookie(BaseModel):
+    domain: str
+    path: str = "/"
+    secure: bool = False
+    expires: Optional[float] = None
+    name: str
+    value: str
+
+
 class InfoReq(BaseModel):
     url: str
-    headers: Optional[Dict[str, str]] = None  # para la extensión (fase 2)
-    cookie: Optional[str] = None
+    headers: Optional[Dict[str, str]] = None
+    cookies: Optional[List[Cookie]] = None
 
 
 class DownloadReq(InfoReq):
     mode: str = "video"  # "video" | "audio"
     height: Optional[int] = None
     audio_format: str = "mp3"  # mp3 | m4a | opus | wav
+    title: Optional[str] = None  # nombre del archivo (la extensión manda el título de la pestaña)
+
+
+class Handoff(BaseModel):
+    url: str
+    headers: Optional[Dict[str, str]] = None
+    cookies: Optional[List[Cookie]] = None
+    title: Optional[str] = None
 
 
 def check_url(url: str):
@@ -161,13 +180,37 @@ def clean_error(msg: str) -> dict:
     return {"code": "error", "message": msg[:300]}
 
 
-def base_opts(req: InfoReq) -> dict:
+@contextmanager
+def cookiefile_for(req: InfoReq):
+    """Escribe las cookies recibidas en un archivo Netscape temporal (propio de cada pedido)."""
+    if not req.cookies:
+        yield None
+        return
+    fd, path = tempfile.mkstemp(prefix="vdl_ck_", suffix=".txt")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("# Netscape HTTP Cookie File\n")
+            for c in req.cookies[:300]:
+                if any(re.search(r"[\t\r\n]", x) for x in (c.domain, c.path, c.name, c.value)):
+                    continue
+                sub = "TRUE" if c.domain.startswith(".") else "FALSE"
+                secure = "TRUE" if c.secure else "FALSE"
+                exp = int(c.expires) if c.expires else int(time.time()) + 86400
+                f.write(f"{c.domain}\t{sub}\t{c.path}\t{secure}\t{exp}\t{c.name}\t{c.value}\n")
+        yield path
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def base_opts(req: InfoReq, cookiefile: Optional[str] = None) -> dict:
     opts = {"quiet": True, "no_warnings": True, "noplaylist": True}
-    headers = dict(req.headers or {})
-    if req.cookie:
-        headers["Cookie"] = req.cookie
-    if headers:
-        opts["http_headers"] = headers
+    if req.headers:
+        opts["http_headers"] = dict(req.headers)
+    if cookiefile:
+        opts["cookiefile"] = cookiefile
     if FFMPEG:
         opts["ffmpeg_location"] = FFMPEG
     if IMPERSONATE:
@@ -255,17 +298,70 @@ def pick_folder():
     return {"download_dir": str(path), "changed": True}
 
 
-@app.post("/info", dependencies=[Depends(auth)])
-def info(req: InfoReq):
-    check_url(req.url)
+# --- envío desde la extensión: la extensión deja el pedido y abre la página con #h=<id> ---
+@app.post("/handoff", dependencies=[Depends(auth)])
+def handoff_put(h: Handoff):
+    check_url(h.url)
+    hid = secrets.token_urlsafe(8)
+    now = time.time()
+    data = h.model_dump() if hasattr(h, "model_dump") else h.dict()
+    with HANDOFF_LOCK:
+        for k in [k for k, v in HANDOFFS.items() if now - v["t"] > 600]:
+            HANDOFFS.pop(k, None)
+        while len(HANDOFFS) >= 20:
+            HANDOFFS.pop(min(HANDOFFS, key=lambda k: HANDOFFS[k]["t"]), None)
+        HANDOFFS[hid] = {"t": now, "data": data}
+    return {"id": hid}
+
+
+@app.get("/handoff/{hid}", dependencies=[Depends(auth)])
+def handoff_take(hid: str):
+    with HANDOFF_LOCK:
+        item = HANDOFFS.pop(hid, None)  # un solo uso
+    if not item:
+        raise HTTPException(404, "El envío venció. Mandalo de nuevo desde la extensión.")
+    return item["data"]
+
+
+def analyze(req: InfoReq, depth: int = 0) -> dict:
     try:
-        with yt_dlp.YoutubeDL({**base_opts(req), "skip_download": True}) as ydl:
-            data = ydl.extract_info(req.url, download=False)
+        with cookiefile_for(req) as ck:
+            with yt_dlp.YoutubeDL({**base_opts(req, ck), "skip_download": True, "extract_flat": "in_playlist"}) as ydl:
+                data = ydl.extract_info(req.url, download=False)
     except yt_dlp.utils.DownloadError as e:
         raise HTTPException(422, clean_error(str(e)))
+
+    # La página (o playlist) contiene varios videos: se devuelve la lista para que elija el usuario
+    if data.get("entries") is not None:
+        items = []
+        for e in data["entries"]:
+            if not e:
+                continue
+            u = e.get("webpage_url") or e.get("url")
+            if not u or not re.match(r"^https?://", u, re.I):
+                continue
+            thumbs = e.get("thumbnails") or []
+            items.append({
+                "title": e.get("title") or u,
+                "url": u,
+                "thumbnail": e.get("thumbnail") or (thumbs[-1].get("url") if thumbs else None),
+                "duration": e.get("duration"),
+            })
+            if len(items) >= 50:
+                break
+        if not items:
+            raise HTTPException(422, {"code": "unsupported", "message": "No se encontró ningún video en este link."})
+        if len(items) == 1 and depth < 2:  # un solo video: se analiza directo
+            headers = {**(req.headers or {}), "Referer": req.url}
+            return analyze(InfoReq(url=items[0]["url"], headers=headers, cookies=req.cookies), depth + 1)
+        return {"kind": "list", "entries": items}
+
     duration = data.get("duration")
     options, audio_size = build_options(data.get("formats") or [], duration)
     return {
+        "kind": "video",
+        "url": req.url,
+        "headers": req.headers,
         "title": data.get("title") or "Sin título",
         "thumbnail": data.get("thumbnail"),
         "duration": duration,
@@ -273,6 +369,12 @@ def info(req: InfoReq):
         "options": options,
         "audio_size": audio_size,
     }
+
+
+@app.post("/info", dependencies=[Depends(auth)])
+def info(req: InfoReq):
+    check_url(req.url)
+    return analyze(req)
 
 
 def update(job_id: str, **kw):
@@ -283,7 +385,7 @@ def update(job_id: str, **kw):
 def run_job(job_id: str, req: DownloadReq, out_dir: Path):
     def hook(d):
         title = (d.get("info_dict") or {}).get("title")
-        if title:
+        if title and not req.title:
             update(job_id, title=title)
         if d["status"] == "downloading":
             total = d.get("total_bytes") or d.get("total_bytes_estimate")
@@ -294,29 +396,35 @@ def run_job(job_id: str, req: DownloadReq, out_dir: Path):
 
     tmp = tempfile.mkdtemp(prefix="vdl_")  # carpeta temporal propia de este job
     try:
-        opts = {
-            **base_opts(req),
-            "paths": {"home": str(out_dir), "temp": tmp},
-            "outtmpl": "%(title).150B [%(id)s].%(ext)s",
-            "windowsfilenames": True,
-            "progress_hooks": [hook],
-        }
-        if req.mode == "audio":
-            if not FFMPEG:
-                raise RuntimeError("Hace falta ffmpeg para extraer audio.")
-            opts["format"] = "bestaudio/best"
-            opts["postprocessors"] = [
-                {"key": "FFmpegExtractAudio", "preferredcodec": req.audio_format, "preferredquality": "0"}
-            ]
+        if req.title:
+            safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", req.title).strip(" .")[:120] or "video"
+            outtmpl = safe.replace("%", "%%") + f" [{job_id}].%(ext)s"  # el id del job evita pisar archivos
         else:
-            h = f"[height<={req.height}]" if req.height else ""
-            if FFMPEG:
-                opts["format"] = f"bv*{h}+ba/b{h}/b"
-                opts["merge_output_format"] = "mp4/mkv"
-            else:  # sin ffmpeg no se pueden unir pistas: usa un solo archivo
-                opts["format"] = f"b{h}/b"
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            data = ydl.extract_info(req.url, download=True)
+            outtmpl = "%(title).150B [%(id)s].%(ext)s"
+        with cookiefile_for(req) as ck:
+            opts = {
+                **base_opts(req, ck),
+                "paths": {"home": str(out_dir), "temp": tmp},
+                "outtmpl": outtmpl,
+                "windowsfilenames": True,
+                "progress_hooks": [hook],
+            }
+            if req.mode == "audio":
+                if not FFMPEG:
+                    raise RuntimeError("Hace falta ffmpeg para extraer audio.")
+                opts["format"] = "bestaudio/best"
+                opts["postprocessors"] = [
+                    {"key": "FFmpegExtractAudio", "preferredcodec": req.audio_format, "preferredquality": "0"}
+                ]
+            else:
+                h = f"[height<={req.height}]" if req.height else ""
+                if FFMPEG:
+                    opts["format"] = f"bv*{h}+ba/b{h}/b"
+                    opts["merge_output_format"] = "mp4/mkv"
+                else:  # sin ffmpeg no se pueden unir pistas: usa un solo archivo
+                    opts["format"] = f"b{h}/b"
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                data = ydl.extract_info(req.url, download=True)
         done = (data.get("requested_downloads") or [{}])[0].get("filepath")
         update(job_id, status="done", progress=100, file=Path(done).name if done else None)
     except yt_dlp.utils.DownloadError as e:
@@ -345,7 +453,7 @@ def download(req: DownloadReq):
         if any(j["url"] == req.url and j["mode"] == req.mode and j["status"] in ACTIVE for j in JOBS.values()):
             raise HTTPException(409, {"code": "dup", "message": "Ya se está descargando este video."})
         JOBS[job_id] = {
-            "id": job_id, "url": req.url, "title": req.url, "mode": req.mode, "status": "queued",
+            "id": job_id, "url": req.url, "title": req.title or req.url, "mode": req.mode, "status": "queued",
             "progress": 0, "speed": None, "eta": None, "file": None, "error": None,
             "dir": str(out_dir), "created": time.time(),
         }
@@ -389,6 +497,6 @@ if __name__ == "__main__":
     load_config()
     print(f"VideoDL en http://{HOST}:{PORT}")
     print(f"Descargas en: {get_dir()}")
-    print(f"Token (para la extensión): {TOKEN}")
+    print(f"Token (si la extensión no se vincula sola): {TOKEN}")
     threading.Thread(target=open_browser_when_up, daemon=True).start()
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")

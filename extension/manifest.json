@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "VideoDL",
+  "version": "1.0.0",
+  "description": "Detecta los videos que carga la página y los envía a tu VideoDL local.",
+  "permissions": ["webRequest", "storage", "cookies"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "VideoDL", "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1:8000/*", "http://localhost:8000/*"],
+      "js": ["pair.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

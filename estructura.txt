@@ -1,3 +1,9 @@
-static\index.html
 requirements.txt
 server.py
+static/index.html
+extension/
+    ├── manifest.json
+    ├── background.js
+    ├── popup.html
+    ├── popup.js
+    └── pair.js

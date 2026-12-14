@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VideoDL</title>
+<meta name="videodl-token" content="__TOKEN__">
 <style>
   :root {
     --bg: #e9edf0; --surface: #ffffff; --ink: #14202b; --mute: #667684;
@@ -16,58 +17,65 @@
     }
   }
   * { box-sizing: border-box; }
+  html { font-size: clamp(16px, 1.1vw, 22px); }  /* todo lo que usa rem escala con la pantalla */
   body {
     margin: 0; background: var(--bg); color: var(--ink);
-    font: 16px/1.5 "Bahnschrift", "Segoe UI", system-ui, sans-serif;
+    font: 1rem/1.5 "Bahnschrift", "Segoe UI", system-ui, sans-serif;
   }
-  main { max-width: 720px; margin: 0 auto; padding: 40px 20px 80px; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 28px; }
-  h1 { margin: 0; font-size: 2rem; font-weight: 600; letter-spacing: -0.02em; }
+  main { width: 65%; margin: 0 auto; padding: 3rem 0 5rem; }
+  @media (max-width: 900px) { main { width: 92%; } }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; margin-bottom: 1.75rem; }
+  h1 { margin: 0; font-size: 2.2rem; font-weight: 600; letter-spacing: -0.02em; }
   .status { font-size: .875rem; color: var(--mute); }
   .status.ok { color: var(--accent); }
-  .warn { margin: 0 0 16px; padding: 10px 14px; border-left: 3px solid var(--danger); background: var(--surface); font-size: .9rem; }
-  .row { display: flex; gap: 8px; }
+  .warn { margin: 0 0 1rem; padding: .65rem .9rem; border-left: 3px solid var(--danger); background: var(--surface); font-size: .9rem; }
+  .row { display: flex; gap: .5rem; }
   input[type=text] {
-    flex: 1; min-width: 0; padding: 14px 16px; font: inherit; color: var(--ink);
-    background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+    flex: 1; min-width: 0; padding: .9rem 1rem; font: inherit; color: var(--ink);
+    background: var(--surface); border: 1px solid var(--line); border-radius: .4rem;
   }
   button {
-    font: inherit; font-weight: 600; padding: 0 22px; border-radius: 6px; cursor: pointer;
-    background: var(--accent); color: var(--accent-ink); border: 0; min-height: 48px;
+    font: inherit; font-weight: 600; padding: 0 1.4rem; border-radius: .4rem; cursor: pointer;
+    background: var(--accent); color: var(--accent-ink); border: 0; min-height: 3rem;
   }
   button:disabled { opacity: .45; cursor: not-allowed; }
-  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); min-height: 36px; padding: 0 14px; font-weight: 500; font-size: .9rem; }
+  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); min-height: 2.3rem; padding: 0 .9rem; font-weight: 500; font-size: .9rem; }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .dest { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+  .dest { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; }
   .dest button { flex: none; }
   .dir { font-size: .875rem; color: var(--mute); overflow-wrap: anywhere; }
-  .error { color: var(--danger); margin: 12px 0 0; min-height: 1.5em; }
-  .card { margin-top: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .head { display: flex; gap: 16px; padding: 16px; }
-  .head img { width: 160px; aspect-ratio: 16/9; object-fit: cover; border-radius: 4px; background: var(--track); flex: none; }
-  .head h2 { margin: 0 0 4px; font-size: 1.05rem; line-height: 1.3; overflow-wrap: anywhere; }
+  .error { color: var(--danger); margin: .75rem 0 0; min-height: 1.5em; }
+  .card { margin-top: 1.25rem; background: var(--surface); border: 1px solid var(--line); border-radius: .5rem; overflow: hidden; }
+  .head { display: flex; gap: 1rem; padding: 1rem; }
+  .head img { width: 20%; min-width: 9rem; aspect-ratio: 16/9; object-fit: cover; border-radius: .25rem; background: var(--track); flex: none; }
+  .head h2 { margin: 0 0 .25rem; font-size: 1.05rem; line-height: 1.3; overflow-wrap: anywhere; }
   .meta { margin: 0; color: var(--mute); font-size: .875rem; }
-  .opts { padding: 16px; border-top: 1px solid var(--line); display: grid; gap: 14px; }
-  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .opts { padding: 1rem; border-top: 1px solid var(--line); display: grid; gap: .9rem; }
+  .seg { display: flex; flex-wrap: wrap; gap: .4rem; }
   .seg label { position: relative; }
   .seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
-  .seg span { display: block; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; font-size: .9rem; }
+  .seg span { display: block; padding: .45rem .9rem; border: 1px solid var(--line); border-radius: 999px; font-size: .9rem; }
   .seg input:checked + span { background: var(--ink); color: var(--surface); border-color: var(--ink); }
   .seg input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .group-label { font-size: .85rem; color: var(--mute); margin-bottom: 6px; }
+  .group-label { font-size: .85rem; color: var(--mute); margin-bottom: .4rem; }
   .go { display: flex; justify-content: flex-end; }
-  h3 { margin: 36px 0 8px; font-size: 1rem; font-weight: 600; }
-  .job { padding: 12px 0; border-bottom: 1px solid var(--line); }
-  .job-top { display: flex; justify-content: space-between; gap: 12px; }
+  .list-head { padding: 1rem; font-weight: 600; }
+  .entry { display: flex; align-items: center; gap: 1rem; padding: .75rem 1rem; border-top: 1px solid var(--line); }
+  .entry img { width: 9rem; aspect-ratio: 16/9; object-fit: cover; border-radius: .25rem; background: var(--track); flex: none; }
+  .entry-text { flex: 1; min-width: 0; }
+  .entry-title { overflow-wrap: anywhere; }
+  h3 { margin: 2.25rem 0 .5rem; font-size: 1rem; font-weight: 600; }
+  .job { padding: .75rem 0; border-bottom: 1px solid var(--line); }
+  .job-top { display: flex; justify-content: space-between; gap: .75rem; }
   .job-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .job-state { color: var(--mute); font-size: .875rem; white-space: nowrap; }
   .job.done .job-state { color: var(--accent); }
   .job.error .job-state { color: var(--danger); }
-  .bar { height: 4px; background: var(--track); margin-top: 8px; border-radius: 2px; overflow: hidden; }
+  .bar { height: .3rem; background: var(--track); margin-top: .5rem; border-radius: 2px; overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
-  .empty { color: var(--mute); margin: 8px 0; }
+  .empty { color: var(--mute); margin: .5rem 0; }
   [hidden] { display: none !important; }
-  @media (max-width: 520px) { .head { flex-direction: column; } .head img { width: 100%; } }
+  @media (max-width: 520px) { .head { flex-direction: column; } .head img { width: 100%; } .entry img { width: 6rem; } }
 </style>
 </head>
 <body>
@@ -90,6 +98,11 @@
   </div>
 
   <p id="error" class="error" role="alert"></p>
+
+  <section id="list" class="card" hidden>
+    <div class="list-head">Se encontraron varios videos. Elegí uno:</div>
+    <div id="entries"></div>
+  </section>
 
   <section id="card" class="card" hidden>
     <div class="head">
@@ -138,7 +151,7 @@ let ready = false;
 let analyzing = false;
 let starting = false;
 let picking = false;
-let current = null; // { url, info } del último análisis
+let current = null; // { info } del último video analizado
 
 async function api(path, body) {
   const res = await fetch(path, {
@@ -207,7 +220,23 @@ async function waitReady() {
     } catch (_) { /* el servidor todavía no responde */ }
     await sleep(600);
   }
+  takeHandoff();
   pollJobs();
+}
+
+/* ---- Envíos desde la extensión (#h=<id>) ---- */
+async function takeHandoff() {
+  const m = location.hash.match(/^#h=([A-Za-z0-9_-]+)$/);
+  if (!m || !ready) return;
+  history.replaceState(null, "", location.pathname);
+  while (analyzing) await sleep(200);
+  try {
+    const p = await api("/handoff/" + m[1]);
+    $("url").value = p.url;
+    await analyzeUrl(p.url, p.headers, p.cookies, p.title, false);
+  } catch (e) {
+    showError(e.message);
+  }
 }
 
 /* ---- Carpeta de descargas ---- */
@@ -240,27 +269,67 @@ async function pickFolder() {
 }
 
 /* ---- Analizar ---- */
-async function analyze() {
-  if (!ready || analyzing) return;
+function analyze() {
   const url = $("url").value.trim();
   if (!url) { showError("Pegá un link primero."); return; }
+  analyzeUrl(url, null, null, null, false);
+}
+
+// headers/cookies/title vienen de la extensión (o de la lista de varios videos)
+async function analyzeUrl(url, headers, cookies, title, keepList) {
+  if (!ready || analyzing) return;
   analyzing = true;
   $("analyze").disabled = true;
   $("analyze").textContent = "Analizando…";
   showError("");
   try {
-    const info = await api("/info", { url });
-    current = { url, info };
-    renderInfo(info);
+    const info = await api("/info", { url, headers, cookies });
+    if (info.kind === "list") {
+      current = null;
+      $("card").hidden = true;
+      renderList(info.entries, url, headers, cookies);
+    } else {
+      if (title) info.title = title;
+      current = { info, cookies, title };
+      $("list").hidden = true;
+      renderInfo(info);
+    }
   } catch (e) {
     $("card").hidden = true;
     current = null;
+    if (!keepList) $("list").hidden = true; // si venía de la lista, se conserva para elegir otro
     showError(e.message);
   } finally {
     analyzing = false;
     $("analyze").disabled = false;
     $("analyze").textContent = "Analizar";
   }
+}
+
+function renderList(entries, pageUrl, headers, cookies) {
+  $("entries").replaceChildren(...entries.map((e) => {
+    const row = document.createElement("div");
+    row.className = "entry";
+    const img = document.createElement("img");
+    img.alt = "";
+    if (e.thumbnail) img.src = e.thumbnail; else img.hidden = true;
+    const text = document.createElement("div");
+    text.className = "entry-text";
+    const t = document.createElement("div");
+    t.className = "entry-title";
+    t.textContent = e.title;
+    const m = document.createElement("div");
+    m.className = "meta";
+    m.textContent = fmtDuration(e.duration);
+    text.append(t, m);
+    const b = document.createElement("button");
+    b.className = "ghost";
+    b.textContent = "Elegir";
+    b.addEventListener("click", () => analyzeUrl(e.url, { ...(headers || {}), Referer: pageUrl }, cookies, null, true));
+    row.append(img, text, b);
+    return row;
+  }));
+  $("list").hidden = false;
 }
 
 function sizeLabel(text, size) {
@@ -274,9 +343,9 @@ function renderInfo(info) {
   img.hidden = !info.thumbnail;
   if (info.thumbnail) img.src = info.thumbnail;
 
-    const box = $("heights");
-    box.replaceChildren(...info.options.map((o, i) =>
-      radio("height", String(o.height), sizeLabel(o.height + "p", o.size), i === 0)));
+  const box = $("heights");
+  box.replaceChildren(...info.options.map((o, i) =>
+    radio("height", String(o.height), sizeLabel(o.height + "p", o.size), i === 0)));
 
   const as = $("audioSize");
   as.hidden = !info.audio_size;
@@ -302,7 +371,10 @@ async function startDownload() {
   try {
     const h = selected("height");
     await api("/download", {
-      url: current.url,
+      url: current.info.url,
+      headers: current.info.headers,
+      cookies: current.cookies,
+      title: current.title,
       mode: selected("mode"),
       height: h ? parseInt(h, 10) : null,
       audio_format: selected("afmt"),
@@ -368,6 +440,7 @@ $("download").addEventListener("click", startDownload);
 $("pick").addEventListener("click", pickFolder);
 document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", toggleMode));
 
+window.addEventListener("hashchange", takeHandoff);
 waitReady();
 </script>
 </body>
